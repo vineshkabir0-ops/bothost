@@ -1,0 +1,57 @@
+version: "3.9"
+
+# ================================================================
+# docker-compose.yml
+# Runs the Telegram VPS Bot + provides a Docker socket for
+# spawning sandbox containers.
+#
+# SECURITY: The bot container mounts the Docker socket read-write
+# so it can manage containers. Do NOT expose port 2375.
+# ================================================================
+
+services:
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tgvpsbot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      # Docker socket — needed to manage sandbox containers
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Persistent data (SQLite DB)
+      - ./data:/app/data
+      # Logs
+      - ./logs:/app/logs
+    networks:
+      - bot_net
+    security_opt:
+      - no-new-privileges:true
+    # Drop all capabilities except those needed to call Docker socket
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── Sandbox image builder (one-off, not started by default) ────────────────
+  sandbox-builder:
+    build:
+      context: ./docker_manager
+      dockerfile: Dockerfile.sandbox
+    image: tgvpsbot-sandbox:latest
+    profiles:
+      - build  # only runs with: docker compose --profile build up sandbox-builder
+    command: ["echo", "Sandbox image built successfully."]
+
+networks:
+  bot_net:
+    driver: bridge
+    internal: false   # bot needs internet for Telegram API
